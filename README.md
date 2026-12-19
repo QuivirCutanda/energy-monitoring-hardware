@@ -53,14 +53,121 @@ The pinned [Mobizt Firebase-ESP-Client](https://github.com/mobizt/Firebase-ESP-C
 
 ## Boot and recovery
 
-- Every boot waits for NTP and an authenticated read of /devices/{NODE_ID}. Read errors, conflicting IDs and incomplete energy records pause uploads and trigger retries every 15 seconds. Check the serial monitor and rules if the node stays in this state.
-- Only an absent record triggers a [conditional create](https://firebase.google.com/docs/reference/rest/database#section-conditional-requests). The device writes inventory first. The first valid meter reading initializes both the cumulative total and the daily baseline. A device with inventory only follows the same first-sample path. Existing inventory is preserved except for the four runtime fields listed above.
-- The last electrical timestamp determines the saved GMT+8 day. With a saved total of 1727.4 and baseline of 1628.8 kWh, a same-day reboot at 1727.9 kWh yields 99.1 kWh today. Repeated reads of the same counter add nothing.
-- rawMeterTotal_kWh is the continuous total. The additional meterReading_kWh stores the actual PZEM counter. For older records the previous counter defaults to rawMeterTotal_kWh. If the counter drops, the firmware holds the saved cumulative total and counts subsequent increments from the lower reading. Energy between the last saved reading and a physical reset cannot be recovered.
-- At the first valid sample on a new GMT+8 day, only the daily amount restarts at zero. An outage spanning midnight cannot be split accurately between dates. The full counter increment is included in the cumulative total. The firmware never resets the hardware counter.
-- A cold boot without Firebase waits for restoration. After startup the node can keep sampling offline. An outage followed by a reboot recovers from the last successful upload and the physical counter. Unsaved motion events and individual telemetry samples are not replayed.
+Sa **automatic device initialization at data recovery**, nagpapatuloy ang accumulated energy mula sa huling na-save na reading kahit mawalan ng power ang ESP32.
 
-A failed meter read preserves the previous electrical values and timestamp. A failed DHT read preserves the last temperature and humidity. Both trigger Alert. lastMotionTime changes only on detected motion. The idle timer uses the last recorded motion or the boot time after clock sync if there is no motion history.
+### 1. Device startup behavior
+
+Sa bawat power-on, ginagamit ng ESP32 ang naka-configure na device number. Halimbawa ang `MTR-001` sa flow na ito.
+
+```text
+ESP32 Power ON
+      │
+      ▼
+Connect Wi-Fi → NTP → Firebase Authentication
+      │
+      ▼
+Read /devices/MTR-001
+      │
+      ├── Existing record → Restore energy and last motion time
+      │                         └── Start monitoring and uploading
+      │
+      ├── No record → Initialize using firmware configuration
+      │                   └── Start monitoring and uploading
+      │
+      └── Connection or permission error
+            └── Retry the read without overwriting saved data
+```
+
+Kapag walang Firebase connection sa cold boot, maghihintay ang ESP32 bago mag-upload. Kapag pumalya ang read, hindi tugma ang device ID, o kulang ang laman ng `energy_tracking`, susubok ulit ito kada 15 segundo habang konektado at authenticated. Tingnan ang Serial Monitor kung patuloy ang error.
+
+### 2. Configurable device information
+
+Itakda sa `include/secrets.h` ang natatanging device number ng bawat ESP32.
+
+```cpp
+#define NODE_ID "MTR-001"
+```
+
+I-edit ang [device_profile.h](include/device_profile.h) bago i-flash ang bawat board.
+
+```cpp
+#define DEVICE_AREA "Building A"
+#define DEVICE_LOCATION "Building A - Floor 1"
+#define DEVICE_DESCRIPTION "Main energy meter for Building A - Floor 01"
+#define DEVICE_SERIAL "SN-EM-001-2026"
+#define DEVICE_MODEL "PZEM-004T-100A"
+#define DEVICE_MANUFACTURER "Peacefair / Custom ESP32"
+#define DEVICE_TYPE "Energy Meter"
+#define DEVICE_INSTALLED_DATE ""
+#define FIRMWARE_VERSION "v1.1.0"
+```
+
+Kapag blank ang `DEVICE_INSTALLED_DATE`, gagamitin ang petsa sa GMT+8 ng unang matagumpay na initialization.
+
+**Sa unang paggawa lang ng record ginagamit ang inventory settings.** Gumagamit ang firmware ng [conditional create](https://firebase.google.com/docs/reference/rest/database#section-conditional-requests) para hindi mapatungan ang record na kasabay nitong ginawa ng ibang client. Mananatili ang location at description na binago ng administrator. Sa regular na upload, ang ina-update lang sa `device_info` ay device ID, IP address, MAC address at firmware version.
+
+Kapag bago ang record o inventory pa lang ang laman, ang unang valid na PZEM reading ang magiging cumulative total at daily baseline. Magsisimula sa zero ang daily kWh.
+
+### 3. Energy recovery example
+
+Sa sample na `MTR-001`, 1628.80 kWh ang baseline. Sa halimbawang ito, walang nadagdag sa meter habang patay ang ESP32.
+
+| Scenario | Total kWh | Daily kWh |
+| --- | ---: | ---: |
+| Before power off | 1727.40 | 98.60 |
+| After power on, same day | 1727.40 | 98.60 |
+| Additional consumption of 0.50 kWh | 1727.90 | 99.10 |
+| First valid reading after midnight | 1727.90 | 0.00 |
+| Additional consumption of 1 kWh | 1728.90 | 1.00 |
+
+Ang timestamp ng huling electrical reading ang batayan ng saved day. Sa unang valid reading pagkatapos ng midnight GMT+8, daily consumption lang ang magsisimula ulit sa zero. Kapag tumawid ng midnight ang outage, kasama sa cumulative total ang buong nadagdag sa counter, pero hindi na matitiyak kung magkano ang konsumo sa bawat araw.
+
+Halimbawa ng `energy_tracking` bago mawalan ng power ang ESP32.
+
+```json
+{
+  "midnightBaseline_kWh": 1628.8,
+  "rawMeterTotal_kWh": 1727.4,
+  "meterReading_kWh": 1727.4,
+  "todaysEnergy_kWh": 98.6
+}
+```
+
+Ang `meterReading_kWh` ang aktuwal na PZEM counter. Ang `rawMeterTotal_kWh` ang nagpapatuloy na cumulative total. Kung wala pang `meterReading_kWh` sa lumang seed, gagamitin muna ang `rawMeterTotal_kWh` bilang dating counter.
+
+Kapag bumaba ang counter dahil sa reset o pagpapalit ng meter, pananatilihin ng firmware ang saved total at idaragdag ang mga susunod na pagtaas mula sa bagong reading. Walang madadagdag kapag pareho ang sunod na readings. Hindi nire-reset ng firmware ang PZEM counter.
+
+### 4. Data protection
+
+| Situation | Firmware behavior |
+| --- | --- |
+| ESP32 restarted | Restore energy and last motion time from Firebase |
+| First installation | Initialize inventory, then energy on the first valid reading |
+| Wi-Fi disconnected during operation | Continue sampling and upload current readings on reconnect |
+| Firebase read permission denied | Retry without overwriting saved data |
+| PZEM disconnected | Preserve electrical readings and timestamp, trigger Alert |
+| DHT22 disconnected | Preserve temperature and humidity, trigger Alert |
+| Physical meter reset | Preserve accumulated energy |
+| Midnight GMT+8 | Reset daily consumption only on the next valid reading |
+
+Kapag nag-reboot habang offline, gagamitin ang huling matagumpay na upload at ang physical counter sa recovery. Hindi mare-replay ang mga hindi na-upload na motion event at indibidwal na telemetry sample. Ang idle timer ay mula sa `lastMotionTime`, o mula sa unang clock sync kung walang motion history.
+
+### 5. Verification
+
+Mga resulta ng naunang PlatformIO build ng v1.1.0 gamit ang dummy settings.
+
+- ✅ PlatformIO build successful
+- ✅ Na-check ang energy values ng anim na device sa sample seed
+- ✅ Pumasa ang compile-time checks para sa reboot, meter reset at midnight rollover
+- ✅ README updated
+- ✅ RAM usage — 16.8%
+- ⚠️ Flash usage — 99.5% ng default application partition
+
+**Mahalaga:** Kailangan ng device ng read access sa sarili nitong `/devices/{NODE_ID}` at write access para sa initialization at mga field na ina-update nito. Halos puno na ang default firmware partition.
+
+Hindi pa nasusubukan sa aktuwal na hardware ang power interruption at live Firebase recovery. Hindi mababawi ang konsumo na hindi naitala ng meter o nawala sa physical reset bago ma-save.
+
+## Alert thresholds
 
 Defaults from the sample are 200-245 V, 20 kW maximum, 125 kWh per day, minimum PF 0.85 under load and 31 minutes without motion while drawing power. A violation sets deviceStatus to Alert, otherwise Normal. These are monitoring indicators only. The campus service should infer Offline from lastSeen and offlineTimeout_sec (900 in the sample). The node leaves history_records, alerts, activity_logs, reports and users untouched.
 
