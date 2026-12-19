@@ -4,25 +4,25 @@ Each ESP32 Dev Module samples one PZEM-004T V3.0, DHT22, LDR and HC-SR501. It co
 
 ## Hardware components
 
-Ito ang proposed parts list para sa isang node. Ang [include/config.h](include/config.h) ang batayan ng GPIO numbers sa diagram. I-check ang pin labels ng aktuwal na ESP32 board at ng bawat module bago ikabit.
+The diagrams use the GPIO assignments in [include/config.h](include/config.h). Check the pin labels on your board and modules before wiring. Each node uses the following parts.
 
-| Component | Gamit |
+| Component | Purpose |
 | --- | --- |
-| ESP32 Dev Module (`esp32dev`, WROOM, 3.3 V logic) | Wi-Fi, sensor readings at Firebase uploads |
-| PZEM-004T V3.0 (Pcbfun PZEM-004T-100A-D-P) at 100 A split-core CT | AC voltage, current, power, energy, frequency at power factor |
+| ESP32 Dev Module (`esp32dev`, WROOM, 3.3 V logic) | Wi-Fi, sensor readings and Firebase uploads |
+| PZEM-004T V3.0 (Pcbfun PZEM-004T-100A-D-P) with 100 A split-core current transformer (CT) | AC voltage, current, power, energy, frequency and power factor |
 | [Mean Well HDR-15-5](https://www.meanwell.com/Upload/PDF/HDR-15/HDR-15-SPEC.PDF) | DIN-rail supply, 5 V DC, 2.4 A |
-| 4-channel bidirectional level converter | Dalawang channel na compatible sa 5 V ↔ 3.3 V UART |
-| DHT22, LDR module na may analog output, HC-SR501 PIR | Temperature, humidity, light level at motion |
-| 3 LEDs (green, blue, red) at 3 resistors | Isang 220–330 Ω series resistor bawat LED |
-| Fuse at holder para sa monitoring branch | Ipa-verify ang proposed 1 A glass fuse, voltage rating, breaking capacity at response sa startup current |
-| Optional 1000 µF electrolytic capacitor | Para sa voltage dips sa 5 V rail, kung angkop sa supply at board |
-| Flame-retardant ABS junction box | Gumamit ng enclosure na angkop sa mains at may hiwalay na AC at low-voltage compartments |
+| 4-channel bidirectional level converter | Two channels for 5 V ↔ 3.3 V UART signals |
+| DHT22, LDR module with analog output and HC-SR501 PIR | Temperature, humidity, light and motion |
+| 3 LEDs (green, blue and red) and 3 resistors | One 220–330 Ω series resistor per LED |
+| Monitoring branch fuse and holder | Have an electrician verify the proposed 1 A glass fuse, voltage rating, breaking capacity and response to startup current. |
+| Optional 1000 µF electrolytic capacitor | Helps reduce voltage dips on the 5 V rail if compatible with the supply and board. |
+| Flame-retardant ABS junction box | Use a mains-rated enclosure with separate AC and low-voltage compartments. |
 
 ## Wiring and pinout reference
 
 ### 1. AC power and CT placement
 
-**Para sa kwalipikadong electrician ang mains section.** Conceptual diagram ito para sa single-phase 220–230 V AC. I-isolate ang supply at i-verify na walang boltahe bago humawak ng wiring. Sundin ang terminal diagram ng eksaktong PZEM variant at ang local electrical code.
+**Only a qualified electrician should work on the mains circuit.** This conceptual diagram shows a single-phase 220–230 V AC supply. Isolate the supply and verify that the circuit is de-energized before handling wiring. Follow the terminal diagram for the exact PZEM model and the local electrical code.
 
 ```text
 AC SIDE — protected distribution circuit
@@ -38,7 +38,7 @@ Neutral (N) ─┬────────────────────�
 CT leads ─────────────────────────────────────────────── PZEM CT input
 ```
 
-Ang CT ay nakapalibot sa **isang insulated live conductor papunta sa load**. Huwag isama ang neutral o ang buong multi-core cable. Ang CT leads lang ang papunta sa CT input. Ikabit muna ang CT sa meter bago i-energize. Ang fuse sa monitoring branch ay hindi dinadaanan ng buong load. Tingnan ang [CT installation guide](https://docs.openenergymonitor.org/electricity-monitoring/ct-sensors/installation.html).
+Clamp the CT around **one insulated live conductor feeding the load**. Keep the neutral outside the clamp. Never clamp the entire multicore cable. Connect only the CT leads to the meter’s CT input before energizing the circuit. The monitoring branch fuse carries only the monitoring equipment’s current. See the [CT installation guide](https://docs.openenergymonitor.org/electricity-monitoring/ct-sensors/installation.html).
 
 ### 2. Low-voltage power diagram
 
@@ -60,7 +60,7 @@ HDR-15-5 -V (0 V) ─┬── ESP32 GND
 Optional near ESP32:  5 V ── (+ 1000 µF −) ── GND
 ```
 
-\* Gamitin lang ang pin na aprubado ng board para sa regulated 5 V input. I-check ang board schematic bago gamitin ang pin na may label na VIN. Ang common GND dito ay para lang sa low-voltage side. Huwag ikabit sa AC neutral.
+\* Use the designated regulated 5 V input. Check the board schematic before using a pin labeled VIN. The common ground shown here serves only the low-voltage circuit. Never connect it to AC neutral.
 
 ### 3. Sensor and LED connection diagram
 
@@ -85,21 +85,21 @@ ESP32 GPIO23 ── 330 Ω ──►| Alert (red)      ── GND
 | PIR OUT | 26 | Direct only for a verified 3.3 V logic output. Use a compatible translator for a higher output. |
 | LDR AO | 34 | Use **AO**, not DO. The firmware reads a 10-bit analog value. A digital-only module needs a different driver. |
 
-Para sa bare LDR, gamitin ang divider na `3V3 → LDR → GPIO34 → 10 kΩ → GND` sa halip ng module. Dapat tumaas ang reading kapag mas maliwanag. I-check ang polarity ng module at i-calibrate ang `LOW_LIGHT` at `BRIGHT_LIGHT`. Ang defaults ay Low sa 0–249, Normal sa 250–549 at Bright sa 550–1023.
+For a bare LDR, wire the divider as `3V3 → LDR → GPIO34 → 10 kΩ → GND`. The reading should rise as the room gets brighter. Check the module’s output polarity and calibrate `LOW_LIGHT` and `BRIGHT_LIGHT`. Default ranges are Low (0–249), Normal (250–549) and Bright (550–1023).
 
 ### 4. Status indicator LEDs
 
-| LED | Kulay | GPIO | Aktuwal na behavior sa [status_leds.cpp](src/indicators/status_leds.cpp) at [main.cpp](src/main.cpp) |
+| LED | Color | GPIO | Behavior in [status_leds.cpp](src/indicators/status_leds.cpp) and [main.cpp](src/main.cpp) |
 | --- | --- | --- | --- |
-| Online | Green (berde) | 18 | ON pagkatapos ng successful upload. OFF kapag hindi ready ang connection o pumalya ang upload. |
-| Heartbeat | Blue (asul) | 19 | Target na 120 ms ON kada segundo habang tumatakbo ang loop. Puwedeng maantala ng network calls. Hindi ito upload confirmation. |
-| Alert | Red (pula) | 23 | ON sa threshold violation, invalid PZEM/DHT reading, kulang na configuration o failed startup restore. Hindi sapat ang pagkawala ng Wi-Fi para mag-trigger nito. |
+| Online | Green | 18 | Turns on after a successful upload and off when the connection is unavailable or an upload fails. |
+| Heartbeat | Blue | 19 | Flashes for about 120 ms each second while the main loop runs. Network calls can delay flashes. A flash does not confirm an upload. |
+| Alert | Red | 23 | Lights up for a threshold violation, invalid PZEM or DHT reading, incomplete configuration or failed startup recovery. Wi-Fi loss alone does not trigger it. |
 
 ### Safety notes
 
-- Gumamit ng physical barriers at magkahiwalay na ruta para sa AC at low-voltage wiring. Ipa-verify ang clearance, insulation, enclosure at proteksyon sa electrician. Huwag gumamit ng breadboard para sa mains.
-- Huwag magpasok ng 5 V sa ESP32 GPIO o 3V3. Huwag pagsabayin ang USB power at external supply sa [ESP32-DevKitC](https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32/esp32-devkitc/user_guide.html#power-supply-options).
-- Kung gagamit ng capacitor, i-check ang polarity, voltage rating at allowable capacitive load. Sukatin ang 5 V rail habang nagta-transmit ang Wi-Fi kung may brownout.
+- Use physical barriers and separate routes for AC and low-voltage wiring. Have an electrician verify clearances, insulation, enclosure suitability and circuit protection. Never use a breadboard for mains wiring.
+- Never apply 5 V to ESP32 GPIOs or the 3V3 pin. Do not power the [ESP32-DevKitC](https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32/esp32-devkitc/user_guide.html#power-supply-options) from USB and an external supply at the same time.
+- If you install a capacitor, check its polarity, voltage rating and the allowable capacitive load. If brownouts occur, measure the 5 V rail during Wi-Fi transmission.
 
 ## Provision one node
 
@@ -128,7 +128,7 @@ The pinned [Mobizt Firebase-ESP-Client](https://github.com/mobizt/Firebase-ESP-C
 
 ### Firebase RTDB paths used by firmware
 
-Ang `{NODE_ID}` ay ang meter number sa `include/secrets.h`. Nasa [rtdb_client.cpp](src/firebase/rtdb_client.cpp) ang aktuwal na reads at writes.
+`{NODE_ID}` is the meter number in `include/secrets.h`. See [rtdb_client.cpp](src/firebase/rtdb_client.cpp) for the database reads and writes.
 
 | RTDB path | Access | Fields |
 | --- | --- | --- |
@@ -139,11 +139,11 @@ Ang `{NODE_ID}` ay ang meter number sa `include/secrets.h`. Nasa [rtdb_client.cp
 | `/devices/{NODE_ID}/energy_tracking` | Update | `rawMeterTotal_kWh`, `meterReading_kWh`, `midnightBaseline_kWh`, `todaysEnergy_kWh` |
 | `/devices/{NODE_ID}/light_sensor` | Update | `ldrValue`, `lightingStatus` |
 | `/devices/{NODE_ID}/occupancy_sensor` | Update | `motionDetected`, `lastMotionTime` |
-| `/system_settings/thresholds` | Read only | `lowPowerFactor`, `maxDailyEnergy_kWh`, `maxPower_kW`, `overVoltage_V`, `underVoltage_V`, `unoccupiedWasteMinutes`. Backend ang gagamit ng `offlineTimeout_sec`. |
+| `/system_settings/thresholds` | Read only | `lowPowerFactor`, `maxDailyEnergy_kWh`, `maxPower_kW`, `overVoltage_V`, `underVoltage_V`, `unoccupiedWasteMinutes`. The proposed backend uses `offlineTimeout_sec`. |
 
 ## Alerts, logs and dashboard
 
-**Ang ESP32 ang nagde-detect ng local alerts.** Ipinapadala nito ang kasalukuyang `status/deviceStatus` bilang `Alert` o `Normal`. Walang sinusulat na alert history ang firmware. Ang backend at dashboard sa diagram ay rekomendasyon para sa campus system at hindi kasama sa firmware project.
+**The ESP32 detects local alerts** and uploads `Alert` or `Normal` to `status/deviceStatus`. It does not write alert history. The diagram shows how a proposed backend and dashboard could extend the campus system. Neither service is included in this firmware project.
 
 ```mermaid
 flowchart TD
@@ -160,30 +160,30 @@ flowchart TD
     U -.->|Resolve alert or request report| B
 ```
 
-Solid arrows ang kasalukuyang firmware flow. Dotted arrows ang proposed services. Dapat gumana ang backend kahit sarado ang dashboard.
+Solid arrows show the current firmware’s data flow. Dotted arrows show proposed services. The backend should continue running even when the dashboard is closed.
 
-| Gawain | Responsable | Detalye |
+| Task | Responsible component | Details |
 | --- | --- | --- |
-| Local detection | ESP32 | Voltage, kW, daily kWh, low power factor under load, konsumo habang walang motion at invalid PZEM/DHT readings |
-| Offline detection | Backend scheduler | I-check kung `nowUnix - lastSeen > offlineTimeout_sec`. Sa seed, 900 seconds ito. Hindi makakapag-upload ang patay na node, kaya puwedeng manatiling Online ang huling status. |
-| Alert history | Backend | Sa `/alerts/logs/{pushKey}`, i-save ang `alertMessage`, `alertType`, `deviceId`, `deviceName`, `severity`, `status` at `timestamp`. |
-| Hourly at daily summaries | Backend | Sa `/history_records/hourly_logs` at `/history_records/daily_logs`, gamitin ang pagbabago ng cumulative kWh bawat interval. Huwag pagsamahin ang sunod-sunod na cumulative readings. I-group per device, building at campus. |
-| Reports at audit trail | Backend | I-compute ang average at peak power at gastos gamit ang tariff. I-save ang reports sa `/reports` at admin actions sa `/activity_logs`. |
-| Review at resolution | Dashboard at backend | Sa dashboard, tingnan at i-resolve ang alert. I-validate ng backend ang action at itala ang `resolvedBy` at `resolvedAt`. |
+| Local detection | ESP32 | Check voltage, power, daily energy, low power factor under load, power use during periods without motion and invalid PZEM or DHT readings. |
+| Offline detection | Backend scheduler | Check whether `nowUnix - lastSeen > offlineTimeout_sec`. The sample timeout is 900 seconds. A powered-off node cannot upload a status change, so its last reported status may still be Online. |
+| Alert history | Backend | Store `alertMessage`, `alertType`, `deviceId`, `deviceName`, `severity`, `status` and `timestamp` under `/alerts/logs/{pushKey}`. |
+| Hourly and daily summaries | Backend | For `/history_records/hourly_logs` and `/history_records/daily_logs`, calculate the change in cumulative kWh over each interval. Never sum successive cumulative readings. Group results by device, building and campus. |
+| Reports and audit trail | Backend | Calculate average and peak power. Apply the tariff to energy consumption to estimate costs. Save reports under `/reports` and administrative actions under `/activity_logs`. |
+| Review and resolution | Dashboard and backend | Administrators review and resolve alerts in the dashboard. The backend validates each action and records `resolvedBy` and `resolvedAt`. |
 
-### Halimbawa ng alert lifecycle
+### Example alert lifecycle
 
-Kung 20 kW ang limit at umabot sa 21 kW ang load, iilaw ang Alert LED at magiging `Alert` ang device status sa susunod na successful upload. Sa proposed backend, gumawa ng isang **Energy Threshold Exceeded** event bawat device at alert type. Habang tuloy-tuloy ang parehong kondisyon, i-update ang bukas na event para walang bagong log kada 10 segundo. Magtala ng bagong event kapag nawala at bumalik ang kondisyon. Gamitin din ito sa **Energy Waste Warning** at **Device Offline**.
+If the load reaches 21 kW with a 20 kW limit, the Alert LED lights up. The next successful upload sets the device status to `Alert`. The proposed backend should open one **Energy Threshold Exceeded** event per device and alert type. Update the open event while the condition persists to avoid duplicate logs every 10 seconds. Create a new event if the condition clears and returns. Apply the same rule to **Energy Waste Warning** and **Device Offline**.
 
-Hindi nakasaad sa `deviceStatus` kung aling threshold ang lumampas. Puwedeng suriin ng backend ang fresh readings at thresholds. Dahil pinapanatili ang huling valid readings kapag pumalya ang sensor, hindi laging matutukoy ang eksaktong sanhi. Isang posibleng extension ang `/devices/{NODE_ID}/active_alerts` na may `overVoltage`, `underVoltage`, `powerExceeded`, `dailyEnergyExceeded`, `lowPowerFactor`, `energyWaste` at `sensorFault`. **Wala pang ganitong field sa kasalukuyang firmware.**
+`deviceStatus` does not identify the cause of an alert. The backend can compare fresh readings with thresholds, but a sensor failure can leave the last valid reading in place. This can make the cause ambiguous. A proposed `/devices/{NODE_ID}/active_alerts` object could expose `overVoltage`, `underVoltage`, `powerExceeded`, `dailyEnergyExceeded`, `lowPowerFactor`, `energyWaste` and `sensorFault`. **The current firmware does not publish these flags.**
 
 ## Boot and recovery
 
-Sa **automatic device initialization at data recovery**, nagpapatuloy ang accumulated energy mula sa huling na-save na reading kahit mawalan ng power ang ESP32.
+Automatic initialization and recovery let the ESP32 resume energy tracking from the last saved reading after a power outage.
 
 ### 1. Device startup behavior
 
-Sa bawat power-on, ginagamit ng ESP32 ang naka-configure na device number. Halimbawa ang `MTR-001` sa flow na ito.
+At startup, the ESP32 looks up its configured meter number. This example uses `MTR-001`.
 
 ```text
 ESP32 Power ON
@@ -204,17 +204,17 @@ Read /devices/MTR-001
             └── Retry the read without overwriting saved data
 ```
 
-Kapag walang Firebase connection sa cold boot, maghihintay ang ESP32 bago mag-upload. Kapag pumalya ang read, hindi tugma ang device ID, o kulang ang laman ng `energy_tracking`, susubok ulit ito kada 15 segundo habang konektado at authenticated. Tingnan ang Serial Monitor kung patuloy ang error.
+On a cold boot, the ESP32 waits for Firebase before uploading. If a read fails, the device ID conflicts with the saved record or `energy_tracking` is incomplete, the node retries every 15 seconds while connected and authenticated. Check the serial monitor if the error persists.
 
 ### 2. Configurable device information
 
-Itakda sa `include/secrets.h` ang natatanging device number ng bawat ESP32.
+Assign each ESP32 a unique meter number in `include/secrets.h`.
 
 ```cpp
 #define NODE_ID "MTR-001"
 ```
 
-I-edit ang [device_profile.h](include/device_profile.h) bago i-flash ang bawat board.
+Edit [device_profile.h](include/device_profile.h) before flashing each board.
 
 ```cpp
 #define DEVICE_AREA "Building A"
@@ -228,15 +228,15 @@ I-edit ang [device_profile.h](include/device_profile.h) bago i-flash ang bawat b
 #define FIRMWARE_VERSION "v1.1.0"
 ```
 
-Kapag blank ang `DEVICE_INSTALLED_DATE`, gagamitin ang petsa sa GMT+8 ng unang matagumpay na initialization.
+If `DEVICE_INSTALLED_DATE` is blank, the firmware uses the date of the first successful initialization in GMT+8.
 
-**Sa unang paggawa lang ng record ginagamit ang inventory settings.** Gumagamit ang firmware ng [conditional create](https://firebase.google.com/docs/reference/rest/database#section-conditional-requests) para hindi mapatungan ang record na kasabay nitong ginawa ng ibang client. Mananatili ang location at description na binago ng administrator. Sa regular na upload, ang ina-update lang sa `device_info` ay device ID, IP address, MAC address at firmware version.
+**Inventory settings apply only when the node creates its record.** A [conditional create](https://firebase.google.com/docs/reference/rest/database#section-conditional-requests) prevents the node from overwriting a record created concurrently by another client. Administrator edits to the location and description persist across reboots. Regular uploads update only the device ID, IP address, MAC address and firmware version in `device_info`.
 
-Kapag bago ang record o inventory pa lang ang laman, ang unang valid na PZEM reading ang magiging cumulative total at daily baseline. Magsisimula sa zero ang daily kWh.
+For a new record or one containing only inventory data, the first valid PZEM reading sets both the cumulative total and the daily baseline. Daily energy starts at zero.
 
 ### 3. Energy recovery example
 
-Sa sample na `MTR-001`, 1628.80 kWh ang baseline. Sa halimbawang ito, walang nadagdag sa meter habang patay ang ESP32.
+The sample baseline for `MTR-001` is 1628.80 kWh. This example assumes the meter recorded no additional consumption while the ESP32 was off.
 
 | Scenario | Total kWh | Daily kWh |
 | --- | ---: | ---: |
@@ -246,9 +246,9 @@ Sa sample na `MTR-001`, 1628.80 kWh ang baseline. Sa halimbawang ito, walang nad
 | First valid reading after midnight | 1727.90 | 0.00 |
 | Additional consumption of 1 kWh | 1728.90 | 1.00 |
 
-Ang timestamp ng huling electrical reading ang batayan ng saved day. Sa unang valid reading pagkatapos ng midnight GMT+8, daily consumption lang ang magsisimula ulit sa zero. Kapag tumawid ng midnight ang outage, kasama sa cumulative total ang buong nadagdag sa counter, pero hindi na matitiyak kung magkano ang konsumo sa bawat araw.
+The last electrical reading’s timestamp determines the saved day. The first valid reading after midnight GMT+8 resets daily consumption to zero while preserving the cumulative total. If an outage spans midnight, the cumulative total includes the full increase, but the firmware cannot accurately split that increase between the two days.
 
-Halimbawa ng `energy_tracking` bago mawalan ng power ang ESP32.
+The following example shows `energy_tracking` immediately before the power outage.
 
 ```json
 {
@@ -259,9 +259,9 @@ Halimbawa ng `energy_tracking` bago mawalan ng power ang ESP32.
 }
 ```
 
-Ang `meterReading_kWh` ang aktuwal na PZEM counter. Ang `rawMeterTotal_kWh` ang nagpapatuloy na cumulative total. Kung wala pang `meterReading_kWh` sa lumang seed, gagamitin muna ang `rawMeterTotal_kWh` bilang dating counter.
+`meterReading_kWh` stores the physical PZEM counter. `rawMeterTotal_kWh` tracks cumulative energy across meter changes. For older records without `meterReading_kWh`, the firmware uses `rawMeterTotal_kWh` as the previous counter reading.
 
-Kapag bumaba ang counter dahil sa reset o pagpapalit ng meter, pananatilihin ng firmware ang saved total at idaragdag ang mga susunod na pagtaas mula sa bagong reading. Walang madadagdag kapag pareho ang sunod na readings. Hindi nire-reset ng firmware ang PZEM counter.
+If the counter drops after a meter reset or replacement, the firmware preserves the saved total and adds subsequent increases from the new reading. Identical consecutive readings add nothing. The firmware never resets the PZEM counter.
 
 ### 4. Data protection
 
@@ -276,22 +276,22 @@ Kapag bumaba ang counter dahil sa reset o pagpapalit ng meter, pananatilihin ng 
 | Physical meter reset | Preserve accumulated energy |
 | Midnight GMT+8 | Reset daily consumption only on the next valid reading |
 
-Kapag nag-reboot habang offline, gagamitin ang huling matagumpay na upload at ang physical counter sa recovery. Hindi mare-replay ang mga hindi na-upload na motion event at indibidwal na telemetry sample. Ang idle timer ay mula sa `lastMotionTime`, o mula sa unang clock sync kung walang motion history.
+After an offline reboot, the node recovers from the last successful upload and the physical meter counter once it reconnects. It cannot replay unsent motion events or individual telemetry samples. The idle timer starts from `lastMotionTime` or, if no motion history exists, from the first clock synchronization.
 
 ### 5. Verification
 
-Mga resulta ng naunang PlatformIO build ng v1.1.0 gamit ang dummy settings.
+The previous PlatformIO build of v1.1.0 used placeholder settings and produced the following results.
 
 - ✅ PlatformIO build successful
-- ✅ Na-check ang energy values ng anim na device sa sample seed
-- ✅ Pumasa ang compile-time checks para sa reboot, meter reset at midnight rollover
+- ✅ Verified energy values for all six devices in the sample database
+- ✅ Passed compile-time checks for reboot, meter reset and midnight rollover
 - ✅ README updated
 - ✅ RAM usage — 16.8%
-- ⚠️ Flash usage — 99.5% ng default application partition
+- ⚠️ Flash usage — 99.5% of the default application partition
 
-**Mahalaga:** Kailangan ng device ng read access sa sarili nitong `/devices/{NODE_ID}` at write access para sa initialization at mga field na ina-update nito. Halos puno na ang default firmware partition.
+**Required permissions.** Each node needs read access to its own `/devices/{NODE_ID}` record and write access to initialize it and update the fields listed above. The default firmware partition is nearly full.
 
-Hindi pa nasusubukan sa aktuwal na hardware ang power interruption at live Firebase recovery. Hindi mababawi ang konsumo na hindi naitala ng meter o nawala sa physical reset bago ma-save.
+Power interruptions and live Firebase recovery have not yet been tested on physical hardware. The firmware cannot recover consumption that the meter never recorded or that a physical reset erased before upload.
 
 ## Alert thresholds
 
