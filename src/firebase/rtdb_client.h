@@ -1,4 +1,5 @@
 #pragma once
+#include "../time_manager.h"
 #include "../sensors/environment_sensor.h"
 #include "../sensors/occupancy_sensor.h"
 #include "../sensors/pzem_sensor.h"
@@ -8,5 +9,6 @@ struct Limits {
 };
 bool databaseReady();
 void syncLimits(Limits &limits);
-bool upload(const Meter &meter, float baseline, const Room &room,
+bool restoreDevice(Energy &energy, Occupancy &pir, time_t now);
+bool upload(const Meter &meter, const Energy &energy, const Room &room,
             const Occupancy &pir, time_t now, bool alert);

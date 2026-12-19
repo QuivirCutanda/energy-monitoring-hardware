@@ -7,6 +7,7 @@
 
 static Occupancy pir;
 static Limits limits;
+static Energy energy{};
 static bool configured, alert, online;
 
 void setup() {
@@ -39,6 +40,18 @@ void loop() {
     showStatus(online, alert);
     if (!now) return;
 
+    static bool restored = false;
+    static uint32_t lastRead;
+    static bool attempted = false;
+    if (!restored) {
+        if (!ready || (attempted && millis() - lastRead < 15000)) return;
+        attempted = true;
+        restored = restoreDevice(energy, pir, now);
+        lastRead = millis();
+        alert = !restored;
+        if (!restored) return;
+    }
+
     static uint32_t lastSync, lastSample;
     static bool synced, sampled;
     if (ready && (!synced || millis() - lastSync >= 60000)) {
@@ -53,14 +66,17 @@ void loop() {
     pir.poll(now);
     Meter meter = readMeter();
     Room room = readRoom();
-    float base = meter.valid() ? dailyBaseline(now, meter.kwh) : NAN;
+    if (meter.valid()) {
+        energy = energy.advance(llround(meter.kwh * 1000.0), localDay(now));
+    }
+    double today = energy.today() / 1000.0;
     time_t idle = now - (pir.last ? pir.last : pir.started);
-    alert = !meter.valid() || !isfinite(base) || !isfinite(room.temperature) ||
+    alert = !meter.valid() || !isfinite(room.temperature) ||
             !isfinite(room.humidity) || meter.volts < limits.low ||
             meter.volts > limits.high || meter.kw > limits.power ||
-            meter.kwh - base > limits.daily ||
+            today > limits.daily ||
             (meter.kw > 0 && (meter.pf < limits.minPF || idle >= limits.wasteMinutes * 60));
-    online = ready && upload(meter, base, room, pir, now, alert);
+    online = ready && upload(meter, energy, room, pir, now, alert);
     Serial.printf("%.3f kW, %.3f kWh today, alert=%d uploaded=%d\n",
-                  meter.kw, meter.kwh - base, alert, online);
+                  meter.kw, today, alert, online);
 }

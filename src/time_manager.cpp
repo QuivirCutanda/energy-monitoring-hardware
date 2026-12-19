@@ -1,10 +1,7 @@
 #include <Arduino.h>
-#include <Preferences.h>
-#include "config.h"
 #include "time_manager.h"
 
-constexpr long offset = 8 * 3600;
-void beginClock() { configTime(offset, 0, "pool.ntp.org", "time.google.com"); }
+void beginClock() { configTime(8 * 3600, 0, "pool.ntp.org", "time.google.com"); }
 
 time_t syncedTime() {
     time_t now = time(nullptr);
@@ -12,47 +9,16 @@ time_t syncedTime() {
 }
 
 namespace {
-struct Record { int32_t day; float base; };
-
-constexpr int32_t localDay(time_t now) {
-    return (now + offset) / 86400;
-}
-
-constexpr bool needsBaseline(Record saved, int32_t day, float total) {
-    return saved.day != day || total < saved.base;
-}
-
-// 16:00 UTC is local midnight. A saved record also represents a reboot.
 constexpr time_t midnight = 1704067200 + 16 * 3600;
-constexpr Record yesterday{localDay(midnight - 1), 120.f};
-static_assert(localDay(midnight) == yesterday.day + 1, "GMT+8 rollover");
-static_assert(needsBaseline({}, yesterday.day, 120.f), "first sample");
-static_assert(!needsBaseline(yesterday, yesterday.day, 125.f), "restore baseline");
-static_assert(needsBaseline(yesterday, localDay(midnight), 125.f), "new day");
-static_assert(needsBaseline(yesterday, yesterday.day, 0.f), "meter reset");
+constexpr auto day = localDay(midnight - 1);
+constexpr Energy seed{1727400, 1628800, 1727400, day};
+static_assert(Energy{}.advance(500, day).today() == 0, "first sample");
+static_assert(seed.advance(1727400, day).today() == 98600, "reboot");
+static_assert(seed.advance(1727900, day).today() == 99100, "offline increment");
+constexpr auto swapped = seed.advance(0, day);
+static_assert(swapped.total == seed.total && swapped.today() == 98600, "reset");
+static_assert(swapped.advance(500, day).today() == 99100, "new counter");
+static_assert(localDay(midnight) == day + 1, "GMT+8 rollover");
+constexpr auto next = seed.advance(1727800, localDay(midnight));
+static_assert(next.today() == 0 && next.total == 1727800, "daily only");
 }
-
-float dailyBaseline(time_t now, float total) {
-
-    static Record record{};
-    static Preferences prefs;
-    static bool opened = false;
-    if (!opened) {
-        opened = prefs.begin("energy", false);
-        if (!opened) return NAN;
-        if (prefs.getString("node") != NODE_ID) {
-            prefs.clear();
-            if (!prefs.putString("node", NODE_ID)) return NAN;
-        } else if (prefs.getBytesLength("record") == sizeof(record)) {
-            prefs.getBytes("record", &record, sizeof(record));
-        }
-    }
-    int32_t day = localDay(now);
-    if (needsBaseline(record, day, total)) {
-        Record next{day, total};
-        if (prefs.putBytes("record", &next, sizeof(next)) != sizeof(next)) return NAN;
-        record = next;
-    }
-    return record.base;
-}
-
