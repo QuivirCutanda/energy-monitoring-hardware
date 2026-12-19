@@ -20,6 +20,44 @@ The diagrams use the GPIO assignments in [include/config.h](include/config.h). C
 
 ## Wiring and pinout reference
 
+### Core energy monitor connection diagram
+
+This overview shows one ESP32-WROOM development board, one PZEM-004T V3.0 with an external CT, one HDR-15-5 and a UART level converter. **Have a qualified electrician verify the exact meter variant, protection and terminal markings before installation.** The diagram identifies connections by label, not physical pin position.
+
+```text
+AC SIDE                                      MONITORED LOAD
+Protected live ─────┬────── (CT around L only) ────── Load L
+                    │               └── CT lead pair → PZEM CT input
+                    └── Branch protection ──┬──────── HDR-15-5 L
+                                            └──────── PZEM AC L
+Neutral ────────────┬──────────────────────────────── Load N
+                    ├──────────────────────────────── HDR-15-5 N
+                    └──────────────────────────────── PZEM AC N
+
+══════════════ Keep mains and low-voltage wiring separate ══════════════
+
+DC POWER            ESP32 board       PZEM UART       Level converter
+HDR-15-5 +V (5 V) ─┬─ 5V input
+                   ├────────────────── 5V
+                   └────────────────────────────────── HV
+                      3V3 output ───────────────────── LV
+HDR-15-5 −V (0 V) ─┬─ GND
+                   ├────────────────── GND
+                   └────────────────────────────────── GND (both sides)
+
+SERIAL DATA         ESP32 board       Level converter      PZEM UART
+Receive at ESP32    GPIO16 RX2 ◄──── LV1 ◄── HV1 ◄──────── TX
+Send from ESP32     GPIO17 TX2 ────► LV2 ──► HV2 ────────► RX
+
+NETWORK             ESP32 ── Wi-Fi ──► Firebase RTDB /devices/{NODE_ID}
+```
+
+**The PZEM needs both power connections.** Its AC terminals power the measuring circuit and sense the monitored voltage. The [5 V and GND pins](https://github.com/mandulaj/PZEM-004T-v30#troubleshooting) power the UART interface. Keep DC ground separate from AC neutral. The CT clips around the insulated load conductor without cutting it.
+
+For two nodes, repeat the ESP32, converter and PZEM connections for each meter. Give each board a unique `NODE_ID` and keep the UART pairs separate. Share the [HDR-15-5](https://www.meanwell.com/Upload/PDF/HDR-15/HDR-15-SPEC.PDF) only after verifying the combined peak demand, voltage drop and installation conditions against its 5 V, 2.4 A rating.
+
+The diagram omits the room sensors and LEDs for clarity. The current firmware still checks the DHT22, so a missing DHT22 triggers an alert even when the meter works.
+
 ### 1. AC power and CT placement
 
 **Only a qualified electrician should work on the mains circuit.** This conceptual diagram shows a single-phase 220–230 V AC supply. Isolate the supply and verify that the circuit is de-energized before handling wiring. Follow the terminal diagram for the exact PZEM model and the local electrical code.
