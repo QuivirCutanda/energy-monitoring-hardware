@@ -13,7 +13,7 @@ Ito ang proposed parts list para sa isang node. Ang [include/config.h](include/c
 | [Mean Well HDR-15-5](https://www.meanwell.com/Upload/PDF/HDR-15/HDR-15-SPEC.PDF) | DIN-rail supply, 5 V DC, 2.4 A |
 | 4-channel bidirectional level converter | Dalawang channel na compatible sa 5 V ↔ 3.3 V UART |
 | DHT22, LDR module na may analog output, HC-SR501 PIR | Temperature, humidity, light level at motion |
-| 3 LEDs at 3 resistors | Isang 220–330 Ω series resistor bawat LED |
+| 3 LEDs (green, blue, red) at 3 resistors | Isang 220–330 Ω series resistor bawat LED |
 | Fuse at holder para sa monitoring branch | Ipa-verify ang proposed 1 A glass fuse, voltage rating, breaking capacity at response sa startup current |
 | Optional 1000 µF electrolytic capacitor | Para sa voltage dips sa 5 V rail, kung angkop sa supply at board |
 | Flame-retardant ABS junction box | Gumamit ng enclosure na angkop sa mains at may hiwalay na AC at low-voltage compartments |
@@ -73,9 +73,9 @@ DHT22 DATA ◄──────────────────────
 HC-SR501 OUT (verify 3.3 V) ───────────────► GPIO26
 LDR module AO (0–3.3 V) ──────────────────► GPIO34 ADC1
 
-ESP32 GPIO18 ── 330 Ω ──►| Online    ── GND
-ESP32 GPIO19 ── 330 Ω ──►| Heartbeat ── GND
-ESP32 GPIO23 ── 330 Ω ──►| Alert     ── GND
+ESP32 GPIO18 ── 330 Ω ──►| Online (green)   ── GND
+ESP32 GPIO19 ── 330 Ω ──►| Heartbeat (blue) ── GND
+ESP32 GPIO23 ── 330 Ω ──►| Alert (red)      ── GND
 ```
 
 | Module | GPIO | Connection check |
@@ -89,11 +89,11 @@ Para sa bare LDR, gamitin ang divider na `3V3 → LDR → GPIO34 → 10 kΩ → 
 
 ### 4. Status indicator LEDs
 
-| LED | GPIO | Aktuwal na behavior sa [status_leds.cpp](src/indicators/status_leds.cpp) at [main.cpp](src/main.cpp) |
-| --- | --- | --- |
-| Online | 18 | ON pagkatapos ng successful upload. OFF kapag hindi ready ang connection o pumalya ang upload. |
-| Heartbeat | 19 | Target na 120 ms ON kada segundo habang tumatakbo ang loop. Puwedeng maantala ng network calls. Hindi ito upload confirmation. |
-| Alert | 23 | ON sa threshold violation, invalid PZEM/DHT reading, kulang na configuration o failed startup restore. Hindi sapat ang pagkawala ng Wi-Fi para mag-trigger nito. |
+| LED | Kulay | GPIO | Aktuwal na behavior sa [status_leds.cpp](src/indicators/status_leds.cpp) at [main.cpp](src/main.cpp) |
+| --- | --- | --- | --- |
+| Online | Green (berde) | 18 | ON pagkatapos ng successful upload. OFF kapag hindi ready ang connection o pumalya ang upload. |
+| Heartbeat | Blue (asul) | 19 | Target na 120 ms ON kada segundo habang tumatakbo ang loop. Puwedeng maantala ng network calls. Hindi ito upload confirmation. |
+| Alert | Red (pula) | 23 | ON sa threshold violation, invalid PZEM/DHT reading, kulang na configuration o failed startup restore. Hindi sapat ang pagkawala ng Wi-Fi para mag-trigger nito. |
 
 ### Safety notes
 
