@@ -2,20 +2,104 @@
 
 Each ESP32 Dev Module samples one PZEM-004T V3.0, DHT22, LDR and HC-SR501. It connects directly to Firebase Realtime Database over Wi-Fi. Use a unique device ID for each node. The firmware creates its own anonymous Firebase account.
 
-## Hardware
+## Hardware components
 
-These are proposed GPIO assignments for an ESP32-WROOM Dev Module. Confirm the board pinout and change include/config.h before wiring if needed. Disconnect power before wiring. Have a qualified electrician install the AC meter and current transformer in accordance with the exact meter manual and local requirements. Keep mains wiring off breadboards and isolated from accessible low-voltage circuitry.
+Ito ang proposed parts list para sa isang node. Ang [include/config.h](include/config.h) ang batayan ng GPIO numbers sa diagram. I-check ang pin labels ng aktuwal na ESP32 board at ng bawat module bago ikabit.
 
-| Connection | ESP32 GPIO | Low-voltage wiring |
+| Component | Gamit |
+| --- | --- |
+| ESP32 Dev Module (`esp32dev`, WROOM, 3.3 V logic) | Wi-Fi, sensor readings at Firebase uploads |
+| PZEM-004T V3.0 (Pcbfun PZEM-004T-100A-D-P) at 100 A split-core CT | AC voltage, current, power, energy, frequency at power factor |
+| [Mean Well HDR-15-5](https://www.meanwell.com/Upload/PDF/HDR-15/HDR-15-SPEC.PDF) | DIN-rail supply, 5 V DC, 2.4 A |
+| 4-channel bidirectional level converter | Dalawang channel na compatible sa 5 V ↔ 3.3 V UART |
+| DHT22, LDR module na may analog output, HC-SR501 PIR | Temperature, humidity, light level at motion |
+| 3 LEDs at 3 resistors | Isang 220–330 Ω series resistor bawat LED |
+| Fuse at holder para sa monitoring branch | Ipa-verify ang proposed 1 A glass fuse, voltage rating, breaking capacity at response sa startup current |
+| Optional 1000 µF electrolytic capacitor | Para sa voltage dips sa 5 V rail, kung angkop sa supply at board |
+| Flame-retardant ABS junction box | Gumamit ng enclosure na angkop sa mains at may hiwalay na AC at low-voltage compartments |
+
+## Wiring and pinout reference
+
+### 1. AC power and CT placement
+
+**Para sa kwalipikadong electrician ang mains section.** Conceptual diagram ito para sa single-phase 220–230 V AC. I-isolate ang supply at i-verify na walang boltahe bago humawak ng wiring. Sundin ang terminal diagram ng eksaktong PZEM variant at ang local electrical code.
+
+```text
+AC SIDE — protected distribution circuit
+
+Live (L) ────┬──── [CT around this insulated conductor] ── Load L
+             │
+             └──── [monitoring branch protection] ─┬──── HDR-15-5 L
+                                                   └──── PZEM AC L
+Neutral (N) ─┬─────────────────────────────────────────── Load N
+             ├────────────────────────────────────────── HDR-15-5 N
+             └────────────────────────────────────────── PZEM AC N
+
+CT leads ─────────────────────────────────────────────── PZEM CT input
+```
+
+Ang CT ay nakapalibot sa **isang insulated live conductor papunta sa load**. Huwag isama ang neutral o ang buong multi-core cable. Ang CT leads lang ang papunta sa CT input. Ikabit muna ang CT sa meter bago i-energize. Ang fuse sa monitoring branch ay hindi dinadaanan ng buong load. Tingnan ang [CT installation guide](https://docs.openenergymonitor.org/electricity-monitoring/ct-sensors/installation.html).
+
+### 2. Low-voltage power diagram
+
+```text
+HDR-15-5 +V (5 V) ─┬── ESP32 5V input*
+                   ├── PZEM UART 5V
+                   ├── HC-SR501 VCC
+                   └── Level converter HV
+
+ESP32 3V3 ─────────┬── Level converter LV
+                   ├── DHT22 VCC
+                   └── LDR module VCC (3.3 V compatible)
+
+HDR-15-5 -V (0 V) ─┬── ESP32 GND
+                   ├── PZEM UART GND
+                   ├── Converter GND and sensor grounds
+                   └── LED cathodes
+
+Optional near ESP32:  5 V ── (+ 1000 µF −) ── GND
+```
+
+\* Gamitin lang ang pin na aprubado ng board para sa regulated 5 V input. I-check ang board schematic bago gamitin ang pin na may label na VIN. Ang common GND dito ay para lang sa low-voltage side. Huwag ikabit sa AC neutral.
+
+### 3. Sensor and LED connection diagram
+
+```text
+PZEM UART (5 V)       Level converter        ESP32 (3.3 V)
+ TX ────────────────► HV1 ─────► LV1 ──────► GPIO16 RX2
+ RX ◄──────────────── HV2 ◄───── LV2 ◄────── GPIO17 TX2
+
+DHT22 DATA ◄───────────────────────────────► GPIO27
+HC-SR501 OUT (verify 3.3 V) ───────────────► GPIO26
+LDR module AO (0–3.3 V) ──────────────────► GPIO34 ADC1
+
+ESP32 GPIO18 ── 330 Ω ──►| Online    ── GND
+ESP32 GPIO19 ── 330 Ω ──►| Heartbeat ── GND
+ESP32 GPIO23 ── 330 Ω ──►| Alert     ── GND
+```
+
+| Module | GPIO | Connection check |
 | --- | --- | --- |
-| PZEM UART TX | 16 (RX2) | Use a UART level translator between the 5 V interface and 3.3 V ESP32 |
-| PZEM UART RX | 17 (TX2) | Translate in the opposite direction. Use the interface supply specified by the meter |
-| DHT22 data | 27 | 3.3 V supply, 4.7-10 kOhm pull-up to 3.3 V if absent on module |
-| LDR divider | 34 (ADC1) | 3.3 V to LDR to GPIO34 to 10 kOhm to ground |
-| HC-SR501 OUT | 26 | Supply per module specification. Verify output is 3.3 V compatible |
-| Online, heartbeat, alert | 18, 19, 23 | Each GPIO to its own 330 ohm resistor and LED anode, cathode to ground |
+| PZEM TX / RX | 16 / 17 | Cross TX to RX through the converter. The [PZEM UART interface](https://github.com/mandulaj/PZEM-004T-v30) uses a separate supply from the AC measuring circuit. |
+| DHT22 DATA | 27 | Add a 4.7–10 kΩ pull-up to 3.3 V if absent on the module. |
+| PIR OUT | 26 | Direct only for a verified 3.3 V logic output. Use a compatible translator for a higher output. |
+| LDR AO | 34 | Use **AO**, not DO. The firmware reads a 10-bit analog value. A digital-only module needs a different driver. |
 
-Use a common logic ground on the ESP32 side. Never apply 5 V to ESP32 GPIOs. For the LDR, brighter light should raise the 10-bit ADC value. Calibrate LOW_LIGHT and BRIGHT_LIGHT in the actual room. Defaults are Low below 250, Normal at 250-549 and Bright from 550.
+Para sa bare LDR, gamitin ang divider na `3V3 → LDR → GPIO34 → 10 kΩ → GND` sa halip ng module. Dapat tumaas ang reading kapag mas maliwanag. I-check ang polarity ng module at i-calibrate ang `LOW_LIGHT` at `BRIGHT_LIGHT`. Ang defaults ay Low sa 0–249, Normal sa 250–549 at Bright sa 550–1023.
+
+### 4. Status indicator LEDs
+
+| LED | GPIO | Aktuwal na behavior sa [status_leds.cpp](src/indicators/status_leds.cpp) at [main.cpp](src/main.cpp) |
+| --- | --- | --- |
+| Online | 18 | ON pagkatapos ng successful upload. OFF kapag hindi ready ang connection o pumalya ang upload. |
+| Heartbeat | 19 | Target na 120 ms ON kada segundo habang tumatakbo ang loop. Puwedeng maantala ng network calls. Hindi ito upload confirmation. |
+| Alert | 23 | ON sa threshold violation, invalid PZEM/DHT reading, kulang na configuration o failed startup restore. Hindi sapat ang pagkawala ng Wi-Fi para mag-trigger nito. |
+
+### Safety notes
+
+- Gumamit ng physical barriers at magkahiwalay na ruta para sa AC at low-voltage wiring. Ipa-verify ang clearance, insulation, enclosure at proteksyon sa electrician. Huwag gumamit ng breadboard para sa mains.
+- Huwag magpasok ng 5 V sa ESP32 GPIO o 3V3. Huwag pagsabayin ang USB power at external supply sa [ESP32-DevKitC](https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32/esp32-devkitc/user_guide.html#power-supply-options).
+- Kung gagamit ng capacitor, i-check ang polarity, voltage rating at allowable capacitive load. Sukatin ang 5 V rail habang nagta-transmit ang Wi-Fi kung may brownout.
 
 ## Provision one node
 
@@ -40,16 +124,58 @@ The pinned [Mobizt Firebase-ESP-Client](https://github.com/mobizt/Firebase-ESP-C
 
 - src/main.cpp schedules sampling and alert evaluation. src/wifi_manager handles reconnection and RSSI. src/time_manager starts NTP and calculates daily and cumulative energy in integer Wh.
 - src/sensors contains the meter, environment and occupancy drivers. src/indicators drives the heartbeat, successful upload and alert indicators. Blocking network calls can delay heartbeat flashes and PIR polling.
-- src/firebase/rtdb_client authenticates, retrieves thresholds every 60 seconds and patches /devices/{NODE_ID} about every 10 seconds. All timestamps are Unix seconds. Initial sampling waits for NTP. After sync, monitoring continues across Wi-Fi loss. Only current readings are sent on recovery.
+- src/firebase/rtdb_client authenticates, retrieves thresholds every 60 seconds and patches /devices/{NODE_ID} about every 10 seconds. All timestamps are Unix seconds. Initial sampling waits for NTP and device restoration or creation. After startup, monitoring continues across Wi-Fi loss. Only current readings are sent on recovery.
 
-| Device child | Fields written |
-| --- | --- |
-| device_info | deviceId, firmwareVersion, ipAddress, macAddress |
-| realtime_telemetry | voltage_V, current_A, currentPower_kW, frequency_Hz, powerFactor, temperature_C, humidity_pct, timestamp |
-| energy_tracking | rawMeterTotal_kWh, meterReading_kWh, midnightBaseline_kWh, todaysEnergy_kWh |
-| light_sensor | ldrValue, lightingStatus |
-| occupancy_sensor | motionDetected, lastMotionTime |
-| status | connection, deviceStatus, lastSeen, rssi |
+### Firebase RTDB paths used by firmware
+
+Ang `{NODE_ID}` ay ang meter number sa `include/secrets.h`. Nasa [rtdb_client.cpp](src/firebase/rtdb_client.cpp) ang aktuwal na reads at writes.
+
+| RTDB path | Access | Fields |
+| --- | --- | --- |
+| `/devices/{NODE_ID}` | Read on boot, create only if absent | Restore saved state. Seed inventory from [device_profile.h](include/device_profile.h). |
+| `/devices/{NODE_ID}/device_info` | Runtime update | `deviceId`, `firmwareVersion`, `ipAddress`, `macAddress` |
+| `/devices/{NODE_ID}/status` | Update | `connection`, `deviceStatus`, `lastSeen`, `rssi` |
+| `/devices/{NODE_ID}/realtime_telemetry` | Update | `voltage_V`, `current_A`, `currentPower_kW`, `frequency_Hz`, `powerFactor`, `temperature_C`, `humidity_pct`, `timestamp` |
+| `/devices/{NODE_ID}/energy_tracking` | Update | `rawMeterTotal_kWh`, `meterReading_kWh`, `midnightBaseline_kWh`, `todaysEnergy_kWh` |
+| `/devices/{NODE_ID}/light_sensor` | Update | `ldrValue`, `lightingStatus` |
+| `/devices/{NODE_ID}/occupancy_sensor` | Update | `motionDetected`, `lastMotionTime` |
+| `/system_settings/thresholds` | Read only | `lowPowerFactor`, `maxDailyEnergy_kWh`, `maxPower_kW`, `overVoltage_V`, `underVoltage_V`, `unoccupiedWasteMinutes`. Backend ang gagamit ng `offlineTimeout_sec`. |
+
+## Alerts, logs and dashboard
+
+**Ang ESP32 ang nagde-detect ng local alerts.** Ipinapadala nito ang kasalukuyang `status/deviceStatus` bilang `Alert` o `Normal`. Walang sinusulat na alert history ang firmware. Ang backend at dashboard sa diagram ay rekomendasyon para sa campus system at hindi kasama sa firmware project.
+
+```mermaid
+flowchart TD
+    S["PZEM, DHT22, LDR, PIR"] --> E["ESP32 per meter"]
+    E --> L["Local LEDs"]
+    E -->|Current readings and status| D[("Firebase RTDB /devices")]
+    T["/system_settings/thresholds"] --> E
+    D -.->|Read each device| B["Proposed backend / Cloud Functions"]
+    T -.-> B
+    C["Scheduled checks"] -.-> B
+    B -.-> H[("Alert history, hourly and daily logs, reports")]
+    D -.-> U["Admin dashboard"]
+    H -.-> U
+    U -.->|Resolve alert or request report| B
+```
+
+Solid arrows ang kasalukuyang firmware flow. Dotted arrows ang proposed services. Dapat gumana ang backend kahit sarado ang dashboard.
+
+| Gawain | Responsable | Detalye |
+| --- | --- | --- |
+| Local detection | ESP32 | Voltage, kW, daily kWh, low power factor under load, konsumo habang walang motion at invalid PZEM/DHT readings |
+| Offline detection | Backend scheduler | I-check kung `nowUnix - lastSeen > offlineTimeout_sec`. Sa seed, 900 seconds ito. Hindi makakapag-upload ang patay na node, kaya puwedeng manatiling Online ang huling status. |
+| Alert history | Backend | Sa `/alerts/logs/{pushKey}`, i-save ang `alertMessage`, `alertType`, `deviceId`, `deviceName`, `severity`, `status` at `timestamp`. |
+| Hourly at daily summaries | Backend | Sa `/history_records/hourly_logs` at `/history_records/daily_logs`, gamitin ang pagbabago ng cumulative kWh bawat interval. Huwag pagsamahin ang sunod-sunod na cumulative readings. I-group per device, building at campus. |
+| Reports at audit trail | Backend | I-compute ang average at peak power at gastos gamit ang tariff. I-save ang reports sa `/reports` at admin actions sa `/activity_logs`. |
+| Review at resolution | Dashboard at backend | Sa dashboard, tingnan at i-resolve ang alert. I-validate ng backend ang action at itala ang `resolvedBy` at `resolvedAt`. |
+
+### Halimbawa ng alert lifecycle
+
+Kung 20 kW ang limit at umabot sa 21 kW ang load, iilaw ang Alert LED at magiging `Alert` ang device status sa susunod na successful upload. Sa proposed backend, gumawa ng isang **Energy Threshold Exceeded** event bawat device at alert type. Habang tuloy-tuloy ang parehong kondisyon, i-update ang bukas na event para walang bagong log kada 10 segundo. Magtala ng bagong event kapag nawala at bumalik ang kondisyon. Gamitin din ito sa **Energy Waste Warning** at **Device Offline**.
+
+Hindi nakasaad sa `deviceStatus` kung aling threshold ang lumampas. Puwedeng suriin ng backend ang fresh readings at thresholds. Dahil pinapanatili ang huling valid readings kapag pumalya ang sensor, hindi laging matutukoy ang eksaktong sanhi. Isang posibleng extension ang `/devices/{NODE_ID}/active_alerts` na may `overVoltage`, `underVoltage`, `powerExceeded`, `dailyEnergyExceeded`, `lowPowerFactor`, `energyWaste` at `sensorFault`. **Wala pang ganitong field sa kasalukuyang firmware.**
 
 ## Boot and recovery
 
