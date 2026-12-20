@@ -1,4 +1,4 @@
-# Trinidad Municipal College Smart Campus Energy Monitor
+# TMCT Smart Campus Energy Monitoring Device
 
 Each ESP32 Dev Module samples one PZEM-004T V3.0, DHT22, LDR and HC-SR501. It connects directly to Firebase Realtime Database over Wi-Fi. Use a unique device ID for each node. The firmware creates its own anonymous Firebase account.
 
