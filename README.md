@@ -4,140 +4,88 @@ Each ESP32 Dev Module samples one PZEM-004T V3.0, DHT22, LDR and HC-SR501. It co
 
 ## Hardware components
 
-The diagrams use the GPIO assignments in [include/config.h](include/config.h). Check the pin labels on your board and modules before wiring. Each node uses the following parts.
+The diagrams use the exact GPIO in `include/config.h`.
 
 | Component | Purpose |
 | --- | --- |
-| ESP32 Dev Module (`esp32dev`, WROOM, 3.3 V logic) | Wi-Fi, sensor readings and Firebase uploads |
-| PZEM-004T V3.0 (Pcbfun PZEM-004T-100A-D-P) with 100 A split-core current transformer (CT) | AC voltage, current, power, energy, frequency and power factor |
-| [Mean Well HDR-15-5](https://www.meanwell.com/Upload/PDF/HDR-15/HDR-15-SPEC.PDF) | DIN-rail supply, 5 V DC, 2.4 A |
-| 4-channel bidirectional level converter | Two channels for 5 V ↔ 3.3 V UART signals |
-| DHT22, LDR module with analog output and HC-SR501 PIR | Temperature, humidity, light and motion |
-| 3 LEDs (green, blue and red) and 3 resistors | One 220–330 Ω series resistor per LED |
-| Monitoring branch fuse and holder | Have an electrician verify the proposed 1 A glass fuse, voltage rating, breaking capacity and response to startup current. |
-| Optional 1000 µF electrolytic capacitor | Helps reduce voltage dips on the 5 V rail if compatible with the supply and board. |
-| Flame-retardant ABS junction box | Use a mains-rated enclosure with separate AC and low-voltage compartments. |
+| ESP32 Dev Module (`esp32dev`, WROOM, 3.3 V logic) | Wi-Fi, sensor readings, and Firebase uploads |
+| Pcbfun PZEM-004T-100A-D-P (AC 80–260 V) with 100 A split-core CT | AC voltage, current, power, energy, frequency, and power factor |
+| Mean Well HDR-15-5 (110/220 V AC → 5 V DC, 2.4 A DIN-rail) | Regulated isolated 5 V DC power supply |
+| 4-channel bidirectional IIC logic level converter (3.3 V ↔ 5 V) | 5 V ↔ 3.3 V translation for PZEM UART (2 channels used) |
+| HC-SR501 PIR Motion Sensor (SR501) | Occupancy / motion detection (`GPIO26`) |
+| 3-pin Photosensitive Sensor Module (LM393) | Light detection (`GPIO34` — **see AO/DO note below**) |
+| DHT22 *(checked by current firmware)* | Temperature & humidity (`GPIO27` — required to avoid Alert LED) |
+| 3 LEDs (green, blue, red) + 3× 220–330 Ω resistors | Online (`GPIO18`), Heartbeat (`GPIO19`), Alert (`GPIO23`) |
+| Monitoring branch fuse & holder (e.g., 1 A glass fuse) | Protects the AC branch feeding HDR-15-5 and PZEM AC terminals |
+| Optional 1000 µF electrolytic capacitor | Smooths 5 V rail dips during Wi-Fi transmit bursts |
+| Flame-retardant ABS junction box | Mains-rated enclosure with separate AC and DC compartments |
+
+---
 
 ## Wiring and pinout reference
 
-### Core energy monitor connection diagram
+### 1. High-voltage AC side (220–230 V AC) — Keep isolated
 
-This overview shows one ESP32-WROOM development board, one PZEM-004T V3.0 with an external CT, one HDR-15-5 and a UART level converter. **Have a qualified electrician verify the exact meter variant, protection and terminal markings before installation.** The diagram identifies connections by label, not physical pin position.
+> **Only a qualified electrician should work on mains wiring.** De-energize and verify before handling any AC conductor.
 
-```text
-AC SIDE                                      MONITORED LOAD
-Protected live ─────┬────── (CT around L only) ────── Load L
-                    │               └── CT lead pair → PZEM CT input
-                    └── Branch protection ──┬──────── HDR-15-5 L
-                                            └──────── PZEM AC L
-Neutral ────────────┬──────────────────────────────── Load N
-                    ├──────────────────────────────── HDR-15-5 N
-                    └──────────────────────────────── PZEM AC N
-
-══════════════ Keep mains and low-voltage wiring separate ══════════════
-
-DC POWER            ESP32 board       PZEM UART       Level converter
-HDR-15-5 +V (5 V) ─┬─ 5V input
-                   ├────────────────── 5V
-                   └────────────────────────────────── HV
-                      3V3 output ───────────────────── LV
-HDR-15-5 −V (0 V) ─┬─ GND
-                   ├────────────────── GND
-                   └────────────────────────────────── GND (both sides)
-
-SERIAL DATA         ESP32 board       Level converter      PZEM UART
-Receive at ESP32    GPIO16 RX2 ◄──── LV1 ◄── HV1 ◄──────── TX
-Send from ESP32     GPIO17 TX2 ────► LV2 ──► HV2 ────────► RX
-
-NETWORK             ESP32 ── Wi-Fi ──► Firebase RTDB /devices/{NODE_ID}
-```
-
-**The PZEM needs both power connections.** Its AC terminals power the measuring circuit and sense the monitored voltage. The [5 V and GND pins](https://github.com/mandulaj/PZEM-004T-v30#troubleshooting) power the UART interface. Keep DC ground separate from AC neutral. The CT clips around the insulated load conductor without cutting it.
-
-For two nodes, repeat the ESP32, converter and PZEM connections for each meter. Give each board a unique `NODE_ID` and keep the UART pairs separate. Share the [HDR-15-5](https://www.meanwell.com/Upload/PDF/HDR-15/HDR-15-SPEC.PDF) only after verifying the combined peak demand, voltage drop and installation conditions against its 5 V, 2.4 A rating.
-
-The diagram omits the room sensors and LEDs for clarity. The current firmware still checks the DHT22, so a missing DHT22 triggers an alert even when the meter works.
-
-### 1. AC power and CT placement
-
-**Only a qualified electrician should work on the mains circuit.** This conceptual diagram shows a single-phase 220–230 V AC supply. Isolate the supply and verify that the circuit is de-energized before handling wiring. Follow the terminal diagram for the exact PZEM model and the local electrical code.
-
-```text
-AC SIDE — protected distribution circuit
-
-Live (L) ────┬──── [CT around this insulated conductor] ── Load L
-             │
-             └──── [monitoring branch protection] ─┬──── HDR-15-5 L
-                                                   └──── PZEM AC L
-Neutral (N) ─┬─────────────────────────────────────────── Load N
-             ├────────────────────────────────────────── HDR-15-5 N
-             └────────────────────────────────────────── PZEM AC N
-
-CT leads ─────────────────────────────────────────────── PZEM CT input
-```
-
-Clamp the CT around **one insulated live conductor feeding the load**. Keep the neutral outside the clamp. Never clamp the entire multicore cable. Connect only the CT leads to the meter’s CT input before energizing the circuit. The monitoring branch fuse carries only the monitoring equipment’s current. See the [CT installation guide](https://docs.openenergymonitor.org/electricity-monitoring/ct-sensors/installation.html).
-
-### 2. Low-voltage power diagram
-
-```text
-HDR-15-5 +V (5 V) ─┬── ESP32 5V input*
-                   ├── PZEM UART 5V
-                   ├── HC-SR501 VCC
-                   └── Level converter HV
-
-ESP32 3V3 ─────────┬── Level converter LV
-                   ├── DHT22 VCC
-                   └── LDR module VCC (3.3 V compatible)
-
-HDR-15-5 -V (0 V) ─┬── ESP32 GND
-                   ├── PZEM UART GND
-                   ├── Converter GND and sensor grounds
-                   └── LED cathodes
-
-Optional near ESP32:  5 V ── (+ 1000 µF −) ── GND
-```
-
-\* Use the designated regulated 5 V input. Check the board schematic before using a pin labeled VIN. The common ground shown here serves only the low-voltage circuit. Never connect it to AC neutral.
-
-### 3. Sensor and LED connection diagram
-
-```text
-PZEM UART (5 V)       Level converter        ESP32 (3.3 V)
- TX ────────────────► HV1 ─────► LV1 ──────► GPIO16 RX2
- RX ◄──────────────── HV2 ◄───── LV2 ◄────── GPIO17 TX2
-
-DHT22 DATA ◄───────────────────────────────► GPIO27
-HC-SR501 OUT (verify 3.3 V) ───────────────► GPIO26
-LDR module AO (0–3.3 V) ──────────────────► GPIO34 ADC1
-
-ESP32 GPIO18 ── 330 Ω ──►| Online (green)   ── GND
-ESP32 GPIO19 ── 330 Ω ──►| Heartbeat (blue) ── GND
-ESP32 GPIO23 ── 330 Ω ──►| Alert (red)      ── GND
-```
-
-| Module | GPIO | Connection check |
+| From | To | Notes |
 | --- | --- | --- |
-| PZEM TX / RX | 16 / 17 | Cross TX to RX through the converter. The [PZEM UART interface](https://github.com/mandulaj/PZEM-004T-v30) uses a separate supply from the AC measuring circuit. |
-| DHT22 DATA | 27 | Add a 4.7–10 kΩ pull-up to 3.3 V if absent on the module. |
-| PIR OUT | 26 | Direct only for a verified 3.3 V logic output. Use a compatible translator for a higher output. |
-| LDR AO | 34 | Use **AO**, not DO. The firmware reads a 10-bit analog value. A digital-only module needs a different driver. |
+| Mains Live (`L`) | Branch fuse (1 A) → **HDR-15-5 `L`** and **PZEM `L`** | Fuse protects the monitoring branch only |
+| Mains Neutral (`N`) | **HDR-15-5 `N`** and **PZEM `N`** | Do not swap `L` and `N`; keep AC Neutral separate from DC `GND` |
+| Monitored load Live wire (`L`) | Clip **100 A CT clamp** around insulated `L` wire **only** | Do not clamp Neutral or the whole multicore cable |
+| CT clamp 2-wire leads | **PZEM CT input** terminals | Connect CT leads to PZEM before energizing AC |
 
-For a bare LDR, wire the divider as `3V3 → LDR → GPIO34 → 10 kΩ → GND`. The reading should rise as the room gets brighter. Check the module’s output polarity and calibrate `LOW_LIGHT` and `BRIGHT_LIGHT`. Default ranges are Low (0–249), Normal (250–549) and Bright (550–1023).
+---
+
+### 2. Low-voltage DC power distribution
+
+| Power Rail | Connected To | Voltage |
+| --- | --- | --- |
+| **HDR-15-5 `+V`** | • ESP32 **`5V` (regulated 5 V input)**<br>• Pcbfun PZEM-004T **`5V` (UART header)**<br>• HC-SR501 PIR **`VCC`**<br>• Logic Level Converter **`HV`** | **5 V DC** |
+| **ESP32 `3V3` output** | • Logic Level Converter **`LV`**<br>• 3-pin LM393 LDR module **`VCC`**<br>• DHT22 **`VCC`** *(if installed)* | **3.3 V DC** |
+| **HDR-15-5 `-V` (Common GND)** | • ESP32 **`GND`**<br>• Pcbfun PZEM-004T **`GND` (UART header)**<br>• Logic Level Converter **`GND`** (both HV & LV sides)<br>• HC-SR501 PIR **`GND`**<br>• 3-pin LM393 LDR module **`GND`**<br>• DHT22 **`GND`** *(if installed)*<br>• Cathodes (`−`) of all 3 status LEDs | **0 V (DC Ground)** |
+
+*Optional:* Place a **1000 µF electrolytic capacitor** (`+` to 5 V, `−` to GND) close to the ESP32 5 V input to prevent Wi-Fi brownouts.
+
+---
+
+### 3. Signal & sensor connections (Exact `include/config.h` GPIOs)
+
+| Module & Pin | Signal Path | ESP32 GPIO | Code Constant | Notes |
+| --- | --- | --- | --- | --- |
+| **PZEM-004T `TX`** | `TX` → Converter **`HV1` → `LV1`** | **`GPIO16`** (`RX2`) | `RX_PIN = 16` | Crossed TX → RX through level converter (5 V → 3.3 V) |
+| **PZEM-004T `RX`** | `RX` ← Converter **`HV2` ← `LV2`** | **`GPIO17`** (`TX2`) | `TX_PIN = 17` | Crossed RX ← TX through level converter (3.3 V → 5 V) |
+| **HC-SR501 PIR `OUT`** | Direct *(verify 3.3 V output)* | **`GPIO26`** | `PIR_PIN = 26` | HC-SR501 outputs 3.3 V logic even when powered at 5 V |
+| **3-pin LM393 LDR `DO`** | Direct *(powered at 3.3 V)* | **`GPIO34`** (`ADC1`) | `LDR_PIN = 34` | **Important:** See AO vs DO note below |
+| **DHT22 `DATA`** | Direct *(4.7–10 kΩ pull-up to 3.3 V if bare sensor)* | **`GPIO27`** | `DHT_PIN = 27` | Current firmware marks Alert if DHT22 reading is `NaN` |
+
+#### Note on the 3-pin LM393 Photosensitive Sensor Module
+- Your current firmware calls `analogRead(34)` with 10-bit resolution (`0–1023`):
+  - `Low`: `0–249`
+  - `Normal`: `250–549`
+  - `Bright`: `550–1023`
+- Because a **3-pin LM393 module** usually provides only **`DO` (Digital Out)**, powering it from `3.3 V` keeps `GPIO34` safe, but `analogRead(34)` will jump between near `0` (dark/bright depending on module polarity) and near `1023`. Adjust the onboard blue potentiometer to set the light trigger threshold, or swap to a **4-pin LDR module with an `AO` pin** if you want smooth `Low` / `Normal` / `Bright` readings without changing your code.
+
+---
 
 ### 4. Status indicator LEDs
 
-| LED | Color | GPIO | Behavior in [status_leds.cpp](src/indicators/status_leds.cpp) and [main.cpp](src/main.cpp) |
+Each LED connects from its ESP32 GPIO → **220–330 Ω resistor** → **LED anode (`+`, longer leg)** → **LED cathode (`−`, shorter leg)** → **common `GND`**.
+
+| LED Color | ESP32 GPIO | Code Constant | Firmware Behavior |
 | --- | --- | --- | --- |
-| Online | Green | 18 | Turns on after a successful upload and off when the connection is unavailable or an upload fails. |
-| Heartbeat | Blue | 19 | Flashes for about 120 ms each second while the main loop runs. Network calls can delay flashes. A flash does not confirm an upload. |
-| Alert | Red | 23 | Lights up for a threshold violation, invalid PZEM or DHT reading, incomplete configuration or failed startup recovery. Wi-Fi loss alone does not trigger it. |
+| **Green** (Online) | **`GPIO18`** | `ONLINE_PIN = 18` | ON after a successful Firebase upload; OFF if Wi-Fi/Firebase is down or upload fails |
+| **Blue** (Heartbeat) | **`GPIO19`** | `HEART_PIN = 19` | Blinks ~120 ms every 1 second while `loop()` is running |
+| **Red** (Alert) | **`GPIO23`** | `ALERT_PIN = 23` | ON for threshold violation, invalid PZEM/DHT22 reading, missing secrets, or failed boot restore |
 
-### Safety notes
+---
 
-- Use physical barriers and separate routes for AC and low-voltage wiring. Have an electrician verify clearances, insulation, enclosure suitability and circuit protection. Never use a breadboard for mains wiring.
-- Never apply 5 V to ESP32 GPIOs or the 3V3 pin. Do not power the [ESP32-DevKitC](https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32/esp32-devkitc/user_guide.html#power-supply-options) from USB and an external supply at the same time.
-- If you install a capacitor, check its polarity, voltage rating and the allowable capacitive load. If brownouts occur, measure the 5 V rail during Wi-Fi transmission.
+### Safety checklist before powering on
+1. Keep at least a 2-inch gap / physical barrier between 220 V AC wiring and low-voltage DC wires.
+2. Never connect AC Neutral (`N`) to DC Ground (`GND`).
+3. Never connect 5 V directly to any ESP32 GPIO or to the `3V3` pin.
+4. Do not plug in USB and the HDR-15-5 5 V rail at the same time while flashing/debugging unless your board specifically supports dual power.
+5. Double-check `TX → HV1 → LV1 → GPIO16` and `RX ← HV2 ← LV2 ← GPIO17` before energizing the PZEM-004T.
 
 ## Provision one node
 
